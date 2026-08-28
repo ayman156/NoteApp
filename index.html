@@ -1,0 +1,856 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ملاحظاتي المشفرة | E2EE Notes</title>
+
+    <!-- Tailwind CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css" rel="stylesheet">
+    <!-- خط عربي -->
+    <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@300;400;500;700;900&display=swap" rel="stylesheet" />
+    <!-- Supabase JS -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.min.js"></script>
+
+    <style>
+        * { font-family: 'Tajawal', sans-serif; }
+        .fade-in { animation: fadeIn 0.35s ease-out; }
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(12px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        .note-card { transition: all 0.2s ease; }
+        .note-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 12px 24px -8px rgba(0, 0, 0, 0.15);
+        }
+        textarea { resize: vertical; min-height: 100px; }
+        body { background: linear-gradient(135deg, #f8fafc 0%, #eff6ff 50%, #e0e7ff 100%); }
+        .password-wrap { position: relative; }
+        .password-wrap input { padding-left: 3rem; }
+        .password-toggle { position: absolute; left: .75rem; top: 50%; transform: translateY(-50%); }
+        .strength-bar { transition: width .25s ease, background-color .25s ease; }
+        .loading-spinner { animation: spin 0.8s linear infinite; }
+        @keyframes spin { to { transform: rotate(360deg); } }
+    </style>
+</head>
+
+<body class="min-h-screen text-slate-800 flex flex-col justify-between">
+
+    <div class="flex-grow">
+        <!-- شاشة تسجيل الدخول / إنشاء الحساب -->
+        <div id="auth-screen" class="min-h-screen flex items-center justify-center p-4">
+            <div class="w-full max-w-md">
+                <div class="bg-white bg-opacity-80 backdrop-filter backdrop-blur-xl rounded-3xl shadow-xl border border-white p-8 fade-in">
+                    
+                    <div class="text-center mb-6">
+                        <div class="inline-flex items-center justify-center w-16 h-16 rounded-2xl bg-gradient-to-br from-indigo-500 to-blue-600 text-white shadow-lg mb-4">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-8 w-8" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                            </svg>
+                        </div>
+                        <h1 class="text-2xl font-bold text-slate-800">ملاحظاتي المشفرة</h1>
+                        <p class="text-slate-500 mt-1 text-sm">تشفير كامل من طرف إلى طرف (E2EE)</p>
+                    </div>
+
+                    <!-- أزرار التبديل -->
+                    <div class="flex bg-slate-100 p-1 rounded-xl mb-6">
+                         <button type="button" id="tab-login" class="flex-1 py-2 text-sm font-bold rounded-lg bg-white shadow-sm text-indigo-600 transition">تسجيل الدخول</button>
+                         <button type="button" id="tab-signup" class="flex-1 py-2 text-sm font-bold rounded-lg text-slate-500 transition">إنشاء حساب جديد</button>
+                    </div>
+
+                    <!-- نموذج البيانات -->
+                    <form id="auth-form" class="space-y-4" novalidate>
+                        <div>
+                            <label for="email" class="block text-sm font-medium text-slate-700 mb-1">البريد الإلكتروني</label>
+                            <input type="email" id="email" name="email" required autocomplete="email"
+                            class="w-full px-4 py-3 rounded-xl border border-slate-300 bg-white bg-opacity-70 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-transparent transition text-left"
+                            dir="ltr" placeholder="you@example.com" />
+                        </div>
+                        <div>
+                            <label for="password" class="block text-sm font-medium text-slate-700 mb-1">كلمة المرور</label>
+                            <div class="password-wrap">
+                                <input type="password" id="password" name="password" required minlength="6" autocomplete="current-password"
+                                class="w-full px-4 py-3 rounded-xl border border-slate-300 bg-white bg-opacity-70 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-transparent transition text-left"
+                                dir="ltr" placeholder="••••••••" />
+                                <button type="button" class="password-toggle text-slate-400 hover:text-indigo-600" onclick="togglePassword('password', this)" aria-label="إظهار كلمة المرور" title="إظهار كلمة المرور">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.477 0 8.268 2.943 9.542 7-1.274 4.057-5.065 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                                </button>
+                            </div>
+                            <div id="password-strength" class="hidden mt-2">
+                                <div class="h-1.5 bg-slate-200 rounded-full overflow-hidden"><div id="strength-bar" class="strength-bar h-full w-0 rounded-full"></div></div>
+                                <p id="strength-text" class="text-xs text-slate-400 mt-1"></p>
+                            </div>
+                            <p class="text-xs text-slate-400 mt-1">6 أحرف على الأقل</p>
+                        </div>
+
+                        <div id="confirm-password-field" class="hidden">
+                            <label for="confirm-password" class="block text-sm font-medium text-slate-700 mb-1">تأكيد كلمة المرور</label>
+                            <div class="password-wrap">
+                                <input type="password" id="confirm-password" name="confirm-password" minlength="6" autocomplete="new-password"
+                                class="w-full px-4 py-3 rounded-xl border border-slate-300 bg-white bg-opacity-70 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-transparent transition text-left"
+                                dir="ltr" placeholder="أعد كتابة كلمة المرور" />
+                                <button type="button" class="password-toggle text-slate-400 hover:text-indigo-600" onclick="togglePassword('confirm-password', this)" aria-label="إظهار كلمة المرور" title="إظهار كلمة المرور">
+                                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.477 0 8.268 2.943 9.542 7-1.274 4.057-5.065 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"/></svg>
+                                </button>
+                            </div>
+                        </div>
+
+                        <button type="submit" id="auth-btn"
+                        class="w-full py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 text-white font-bold shadow-lg hover:shadow-indigo-300 transition-all duration-200 disabled:opacity-50">
+                        تسجيل الدخول
+                    </button>
+                </form>
+
+                <button type="button" id="forgot-password-btn" onclick="handleForgotPassword()" class="w-full mt-3 text-sm text-indigo-600 hover:text-indigo-800 transition">نسيت كلمة المرور؟</button>
+                <button type="button" id="resend-confirmation-btn" onclick="handleResendConfirmation()" class="hidden w-full mt-3 text-sm text-indigo-600 hover:text-indigo-800 transition">إعادة إرسال رسالة تأكيد البريد</button>
+
+                <form id="reset-password-form" class="hidden space-y-4">
+                    <div class="p-3 rounded-xl bg-indigo-50 text-indigo-700 text-sm border border-indigo-100">أنشئ كلمة مرور جديدة لحسابك.</div>
+                    <div>
+                        <label for="new-password" class="block text-sm font-medium text-slate-700 mb-1">كلمة المرور الجديدة</label>
+                        <div class="password-wrap">
+                            <input type="password" id="new-password" required minlength="6" autocomplete="new-password" class="w-full px-4 py-3 rounded-xl border border-slate-300 bg-white bg-opacity-70 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-transparent transition text-left" dir="ltr" placeholder="6 أحرف على الأقل" />
+                            <button type="button" class="password-toggle text-slate-400 hover:text-indigo-600" onclick="togglePassword('new-password', this)" aria-label="إظهار كلمة المرور" title="إظهار كلمة المرور">
+                                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.477 0 8.268-2.943 9.542-7-1.274 4.057-5.065 7-9.542 7z"/></svg>
+                            </button>
+                        </div>
+                    </div>
+                    <div>
+                        <label for="confirm-new-password" class="block text-sm font-medium text-slate-700 mb-1">تأكيد كلمة المرور الجديدة</label>
+                        <input type="password" id="confirm-new-password" required minlength="6" autocomplete="new-password" class="w-full px-4 py-3 rounded-xl border border-slate-300 bg-white bg-opacity-70 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-transparent transition text-left" dir="ltr" placeholder="أعد كتابة كلمة المرور" />
+                    </div>
+                    <button type="submit" id="reset-password-btn" class="w-full py-3 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 text-white font-bold shadow-lg disabled:opacity-50">حفظ كلمة المرور</button>
+                </form>
+
+                <!-- صندوق أخطاء تفصيلي ومحدد -->
+                <div id="connection-status" class="mt-4 px-3 py-2 rounded-xl bg-slate-50 text-slate-500 text-xs text-center border border-slate-200" role="status">جارٍ فحص الاتصال بخدمة الحسابات...</div>
+
+                <div id="auth-error" class="hidden mt-4 p-4 rounded-xl bg-red-50 text-red-700 text-xs text-right border border-red-200 space-y-1" role="alert">
+                    <div class="font-bold text-sm text-red-800 mb-1" id="error-title">فشلت العملية</div>
+                    <div id="error-details" class="font-mono dir-ltr text-left bg-red-100 p-2 rounded border border-red-200 overflow-x-auto whitespace-pre-wrap"></div>
+                </div>
+                
+                <div id="auth-success" class="hidden mt-4 p-3 rounded-xl bg-green-50 text-green-700 text-sm text-center border border-green-200" role="status"></div>
+
+                <div class="mt-6 text-center text-xs text-slate-400 space-y-1">
+                    <p>🔒 تشفير PBKDF2 + AES-GCM 256-bit يتم محلياً</p>
+                    <p>لا يصل النص الأصلي إلى الخادم أبداً</p>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- شاشة التطبيق -->
+    <div id="app-screen" class="hidden min-h-screen">
+        <header class="bg-white bg-opacity-80 backdrop-filter backdrop-blur-xl border-b border-slate-200 sticky top-0 z-10">
+            <div class="max-w-4xl mx-auto px-4 py-4 flex items-center justify-between">
+                <div class="flex items-center gap-3">
+                    <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-500 to-blue-600 flex items-center justify-center shadow-md">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z" />
+                        </svg>
+                    </div>
+                    <div>
+                        <h1 class="font-bold text-lg leading-tight">ملاحظاتي المشفرة</h1>
+                        <span id="user-email-display" class="text-xs text-slate-500 block"></span>
+                    </div>
+                </div>
+                 <div class="flex items-center gap-2">
+                     <button onclick="loadNotes()" id="refresh-notes-btn" class="px-3 py-2 rounded-xl border border-slate-300 text-slate-600 hover:bg-slate-100 transition text-sm font-medium" title="تحديث الملاحظات" aria-label="تحديث الملاحظات">↻</button>
+                     <button onclick="handleLogout()"
+                     class="px-4 py-2 rounded-xl border border-slate-300 text-slate-600 hover:bg-slate-100 transition text-sm font-medium flex items-center gap-2">
+                     خروج
+                 </button>
+                 </div>
+        </div>
+    </header>
+
+    <main class="max-w-4xl mx-auto px-4 py-8">
+     <div id="app-message" class="hidden mb-4 p-3 rounded-xl text-sm border"></div>
+        <div class="bg-white bg-opacity-70 backdrop-filter backdrop-blur-xl rounded-2xl border border-white shadow-md p-6 mb-8 fade-in">
+             <div class="flex items-center justify-between gap-3 mb-3">
+                 <h2 class="font-bold text-lg flex items-center gap-2">ملاحظة جديدة</h2>
+                 <span id="note-count" class="text-xs text-slate-400"></span>
+             </div>
+            <textarea id="new-note-text" rows="4" placeholder="اكتب ملاحظتك هنا... سيتم تشفيرها قبل حفظها."
+            class="w-full px-4 py-3 rounded-xl border border-slate-300 bg-white bg-opacity-70 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-transparent transition text-sm"></textarea>
+             <div class="flex items-center justify-between mt-3 gap-3">
+                 <span id="character-count" class="text-xs text-slate-400">0 / 5000</span>
+                 <button onclick="handleCreateNote()" id="save-note-btn"
+                 class="px-6 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 text-white font-bold shadow-md hover:shadow-lg transition-all duration-200 text-sm">
+                 حفظ مشفراً
+             </button>
+         </div>
+     </div>
+
+     <div class="mb-4">
+         <label for="search-notes" class="sr-only">البحث في الملاحظات</label>
+         <input id="search-notes" type="search" placeholder="ابحث في ملاحظاتك بعد فك التشفير..." class="w-full px-4 py-3 rounded-xl border border-slate-300 bg-white bg-opacity-70 focus:outline-none focus:ring-2 focus:ring-indigo-400 focus:border-transparent transition text-sm" />
+     </div>
+
+    <div id="notes-container" class="space-y-4"></div>
+
+     <div id="empty-state" class="hidden text-center py-16 fade-in">
+         <h3 id="empty-state-title" class="text-lg font-bold text-slate-600">لا توجد ملاحظات بعد</h3>
+         <p id="empty-state-text" class="text-sm text-slate-400 mt-2">أنشئ أول ملاحظة مشفرة لتظهر هنا.</p>
+    </div>
+</main>
+</div>
+</div>
+
+<footer class="bg-white bg-opacity-60 backdrop-filter backdrop-blur-md border-t border-slate-200 py-6 mt-12">
+    <div class="max-w-4xl mx-auto px-4 flex flex-col md:flex-row items-center justify-between gap-4">
+        <div class="flex items-center gap-3">
+            <div class="w-10 h-10 rounded-full bg-gradient-to-r from-blue-500 to-indigo-600 flex items-center justify-center text-white font-bold shadow-md">
+                A
+            </div>
+            <div>
+                <h4 class="text-sm font-bold text-slate-800">تطوير وتصميم:  زيد - فريق سام برو</h4>
+                <p class="text-xs text-slate-500">مهندس ومتخصص في بناء التطبيقات المشفرة والحلول السحابية</p>
+            </div>
+        </div>
+        <a href="https://t.me/AYM_E2" target="_blank" rel="noopener noreferrer" 
+           class="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-blue-500 text-white text-sm font-medium shadow-md hover:bg-blue-600 transition-all duration-200">
+            قناة التليجرام الرسمية
+        </a>
+    </div>
+</footer>
+
+<script>
+    const SUPABASE_URL = 'https://yrcotsbtkqncbcbwxnhg.supabase.co';
+    const SUPABASE_ANON_KEY = 'sb_publishable_4nhdUAucT7iVKSvK4gt7ig_Fj8_ZGoQ';
+
+    const supabaseClient = window.supabase?.createClient
+        ? window.supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY)
+        : null;
+
+    let currentUser = null;
+    let encryptionKey = null;
+    let authMode = 'login'; 
+    let notesCache = [];
+    let pendingConfirmationEmail = '';
+
+    const authScreen = document.getElementById('auth-screen');
+    const appScreen = document.getElementById('app-screen');
+    const authForm = document.getElementById('auth-form');
+    const authError = document.getElementById('auth-error');
+    const errorDetails = document.getElementById('error-details');
+    const errorTitle = document.getElementById('error-title');
+    const authSuccess = document.getElementById('auth-success');
+    const connectionStatus = document.getElementById('connection-status');
+    const authBtn = document.getElementById('auth-btn');
+    const emailInput = document.getElementById('email');
+    const passwordInput = document.getElementById('password');
+    const confirmPasswordInput = document.getElementById('confirm-password');
+    const confirmPasswordField = document.getElementById('confirm-password-field');
+    const forgotPasswordBtn = document.getElementById('forgot-password-btn');
+    const resendConfirmationBtn = document.getElementById('resend-confirmation-btn');
+    const resetPasswordForm = document.getElementById('reset-password-form');
+    const newPasswordInput = document.getElementById('new-password');
+    const confirmNewPasswordInput = document.getElementById('confirm-new-password');
+    const resetPasswordBtn = document.getElementById('reset-password-btn');
+    const passwordStrength = document.getElementById('password-strength');
+    const strengthBar = document.getElementById('strength-bar');
+    const strengthText = document.getElementById('strength-text');
+    const userEmailDisplay = document.getElementById('user-email-display');
+    const newNoteText = document.getElementById('new-note-text');
+    const saveNoteBtn = document.getElementById('save-note-btn');
+    const notesContainer = document.getElementById('notes-container');
+    const emptyState = document.getElementById('empty-state');
+    const searchNotesInput = document.getElementById('search-notes');
+    const noteCount = document.getElementById('note-count');
+    const characterCount = document.getElementById('character-count');
+
+    function withTimeout(promise, milliseconds = 15000) {
+        let timer;
+        const timeout = new Promise((_, reject) => {
+            timer = setTimeout(() => reject(new Error('انتهت مهلة الاتصال بالخادم.')), milliseconds);
+        });
+        return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+    }
+
+    function setConnectionStatus(message, isError = false) {
+        connectionStatus.textContent = message;
+        connectionStatus.className = `mt-4 px-3 py-2 rounded-xl text-xs text-center border ${isError ? 'bg-red-50 text-red-700 border-red-200' : 'bg-green-50 text-green-700 border-green-200'}`;
+    }
+
+    function switchTab(mode) {
+        authMode = mode;
+        const tabLogin = document.getElementById('tab-login');
+        const tabSignup = document.getElementById('tab-signup');
+        // حدّث شكل التبويب أولاً حتى لا يمنع خطأ ثانوي تبديل الواجهة.
+        tabLogin.className = mode === 'login'
+            ? 'flex-1 py-2 text-sm font-bold rounded-lg bg-white shadow-sm text-indigo-600 transition'
+            : 'flex-1 py-2 text-sm font-bold rounded-lg text-slate-500 transition';
+        tabSignup.className = mode === 'signup'
+            ? 'flex-1 py-2 text-sm font-bold rounded-lg bg-white shadow-sm text-indigo-600 transition'
+            : 'flex-1 py-2 text-sm font-bold rounded-lg text-slate-500 transition';
+        tabLogin.classList.remove('hidden');
+        tabSignup.classList.remove('hidden');
+
+        clearMessages();
+        resetPasswordForm.classList.add('hidden');
+        authForm.classList.remove('hidden');
+        forgotPasswordBtn.classList.toggle('hidden', mode !== 'login');
+        resendConfirmationBtn.classList.add('hidden');
+        confirmPasswordField.classList.toggle('hidden', mode !== 'signup');
+        confirmPasswordInput.required = mode === 'signup';
+        passwordInput.autocomplete = mode === 'login' ? 'current-password' : 'new-password';
+
+        if (mode === 'login') {
+            authBtn.textContent = 'تسجيل الدخول';
+        } else {
+            authBtn.textContent = 'إنشاء حساب جديد';
+        }
+    }
+
+    function getFriendlyError(err) {
+        const message = String(err?.message || err || '');
+        const lower = message.toLowerCase();
+        if (lower.includes('invalid login credentials')) return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
+        if (lower.includes('email not confirmed')) return 'لم يتم تأكيد البريد الإلكتروني بعد. راجع صندوق الوارد أو أعد إرسال رسالة التأكيد.';
+        if (lower.includes('user already registered')) return 'هذا البريد مسجل مسبقاً. جرّب تسجيل الدخول أو إعادة تعيين كلمة المرور.';
+        if (lower.includes('password should be at least')) return 'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.';
+        if (lower.includes('rate limit')) return 'تم تجاوز عدد المحاولات المسموح. انتظر قليلاً ثم حاول مرة أخرى.';
+        if (lower.includes('failed to fetch') || lower.includes('network')) return 'تعذر الاتصال بالخادم. تحقق من الإنترنت وحاول مرة أخرى.';
+        if (lower.includes('relation') && lower.includes('user_salts')) return 'جدول user_salts غير موجود أو لا يسمح بالوصول. طبّق إعداد قاعدة البيانات المطلوب قبل استخدام التشفير.';
+        if (lower.includes('relation') && lower.includes('notes')) return 'جدول notes غير موجود أو لا يسمح بالوصول. طبّق إعداد قاعدة البيانات المطلوب قبل حفظ الملاحظات.';
+        return message || 'حدث خطأ غير متوقع. حاول مرة أخرى.';
+    }
+
+    function showDetailedError(title, err) {
+        console.error("Supabase Error Full Log:", err);
+        errorTitle.textContent = title;
+        
+        let details = "";
+        if (typeof err === 'string') {
+            details = err;
+        } else {
+            details = `Message: ${err.message || 'بلا رسالة'}\nStatus: ${err.status || 'غير محدد'}\nCode: ${err.code || 'لا يوجد كود'}`;
+            if (err.name) details += `\nName: ${err.name}`;
+        }
+
+        errorDetails.textContent = `${getFriendlyError(err)}\n\nتفاصيل تقنية:\n${details}`;
+        authError.classList.remove('hidden');
+        authSuccess.classList.add('hidden');
+    }
+
+    function showAuthSuccess(msg) {
+        authSuccess.textContent = msg;
+        authSuccess.classList.remove('hidden');
+        authError.classList.add('hidden');
+    }
+
+    function clearMessages() {
+        authError.classList.add('hidden');
+        authSuccess.classList.add('hidden');
+    }
+
+    function setAuthLoading(loading) {
+        authBtn.disabled = loading;
+        authBtn.textContent = loading ? 'جارٍ المعالجة...' : (authMode === 'login' ? 'تسجيل الدخول' : 'إنشاء حساب جديد');
+    }
+
+    function togglePassword(inputId, button) {
+        const input = document.getElementById(inputId);
+        const visible = input.type === 'text';
+        input.type = visible ? 'password' : 'text';
+        button.setAttribute('aria-label', visible ? 'إظهار كلمة المرور' : 'إخفاء كلمة المرور');
+        button.title = visible ? 'إظهار كلمة المرور' : 'إخفاء كلمة المرور';
+    }
+
+    function updatePasswordStrength() {
+        const value = passwordInput.value;
+        if (authMode !== 'signup' || !value) {
+            passwordStrength.classList.add('hidden');
+            return;
+        }
+        passwordStrength.classList.remove('hidden');
+        let score = 0;
+        if (value.length >= 6) score++;
+        if (value.length >= 10) score++;
+        if (/[A-Z]/.test(value) && /[a-z]/.test(value)) score++;
+        if (/\d/.test(value) && /[^A-Za-z0-9]/.test(value)) score++;
+        const levels = [
+            { width: '25%', color: 'bg-red-500', text: 'ضعيفة' },
+            { width: '50%', color: 'bg-yellow-500', text: 'مقبولة' },
+            { width: '75%', color: 'bg-blue-500', text: 'جيدة' },
+            { width: '100%', color: 'bg-green-500', text: 'قوية' }
+        ];
+        const level = levels[Math.max(0, score - 1)];
+        strengthBar.style.width = level.width;
+        strengthBar.className = `strength-bar h-full rounded-full ${level.color}`;
+        strengthText.textContent = `قوة كلمة المرور: ${level.text}`;
+        strengthText.className = `text-xs mt-1 ${score >= 3 ? 'text-green-600' : 'text-slate-400'}`;
+    }
+
+    function getWebRedirectUrl() {
+        return /^https?:$/i.test(window.location.protocol)
+            ? window.location.href.split('#')[0]
+            : undefined;
+    }
+
+    function bytesToBase64(bytes) {
+        return btoa(Array.from(bytes, b => String.fromCharCode(b)).join(''));
+    }
+
+    function base64ToBytes(base64) {
+        return Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+    }
+
+    function generateRandomBytes(length) {
+        const bytes = new Uint8Array(length);
+        crypto.getRandomValues(bytes);
+        return bytes;
+    }
+
+    async function deriveKeyFromPassword(password, saltBase64) {
+        const enc = new TextEncoder();
+        const keyMaterial = await crypto.subtle.importKey(
+            'raw', enc.encode(password), { name: 'PBKDF2' }, false, ['deriveKey']
+        );
+
+        return crypto.subtle.deriveKey(
+            { name: 'PBKDF2', salt: base64ToBytes(saltBase64), iterations: 100000, hash: 'SHA-256' },
+            keyMaterial, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']
+        );
+    }
+
+    async function getOrCreateSalt(userId) {
+        const { data, error } = await supabaseClient.from('user_salts').select('salt').eq('user_id', userId).maybeSingle();
+        if (error) throw error;
+        if (data && data.salt) return data.salt;
+
+        const saltBase64 = bytesToBase64(generateRandomBytes(16));
+        const { error: insertError } = await supabaseClient.from('user_salts').insert({ user_id: userId, salt: saltBase64 });
+
+        if (insertError) {
+            const { data: retryData, error: retryError } = await supabaseClient.from('user_salts').select('salt').eq('user_id', userId).maybeSingle();
+            if (retryData && retryData.salt) return retryData.salt;
+            throw retryError || insertError;
+        }
+        return saltBase64;
+    }
+
+    async function encryptNote(plaintext, key) {
+        const enc = new TextEncoder();
+        const iv = generateRandomBytes(12);
+        const ciphertext = await crypto.subtle.encrypt({ name: 'AES-GCM', iv: iv }, key, enc.encode(plaintext));
+        return {
+            ciphertextBase64: bytesToBase64(new Uint8Array(ciphertext)),
+            ivBase64: bytesToBase64(iv)
+        };
+    }
+
+    async function decryptNote(ciphertextBase64, ivBase64, key) {
+        const ciphertext = base64ToBytes(ciphertextBase64);
+        const iv = base64ToBytes(ivBase64);
+        const decrypted = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: iv }, key, ciphertext);
+        return new TextDecoder().decode(decrypted);
+    }
+
+    async function handleAuthSubmit(event) {
+        event.preventDefault();
+        clearMessages();
+        if (!supabaseClient) {
+            showDetailedError('تعذر تشغيل خدمة الحسابات', 'لم يتم تحميل مكتبة Supabase. تحقق من الاتصال بالإنترنت ثم أعد فتح الملف.');
+            return;
+        }
+        setAuthLoading(true);
+
+        const email = emailInput.value.trim().toLowerCase();
+        const password = passwordInput.value;
+        const confirmPassword = confirmPasswordInput.value;
+
+        if (!emailInput.checkValidity()) {
+            showDetailedError('بيانات غير مكتملة', 'أدخل بريداً إلكترونياً صحيحاً.');
+            setAuthLoading(false);
+            emailInput.focus();
+            return;
+        }
+        if (password.length < 6) {
+            showDetailedError('كلمة المرور قصيرة', 'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.');
+            setAuthLoading(false);
+            passwordInput.focus();
+            return;
+        }
+        if (authMode === 'signup' && password !== confirmPassword) {
+            showDetailedError('كلمتا المرور غير متطابقتين', 'أعد كتابة كلمة المرور نفسها في حقل التأكيد.');
+            setAuthLoading(false);
+            confirmPasswordInput.focus();
+            return;
+        }
+
+        try {
+            if (authMode === 'login') {
+                const { data, error } = await withTimeout(supabaseClient.auth.signInWithPassword({ email, password }));
+                if (error) {
+                    showDetailedError('تعذر تسجيل الدخول', error);
+                    return;
+                }
+                
+                currentUser = data.user;
+                try {
+                    const salt = await getOrCreateSalt(currentUser.id);
+                    encryptionKey = await deriveKeyFromPassword(password, salt);
+                } catch (saltErr) {
+                    showDetailedError('تم تسجيل الدخول لكن تعذر تجهيز التشفير', saltErr);
+                    await supabaseClient.auth.signOut();
+                    currentUser = null;
+                    return;
+                }
+                
+                await enterApp();
+            } else {
+                const { data, error } = await withTimeout(supabaseClient.auth.signUp({
+                    email,
+                    password,
+                    options: getWebRedirectUrl() ? { emailRedirectTo: getWebRedirectUrl() } : {}
+                }));
+                if (error) {
+                    showDetailedError('تعذر إنشاء الحساب', error);
+                    return;
+                }
+
+                if (data.user && data.session) {
+                    currentUser = data.user;
+                    try {
+                        const salt = await getOrCreateSalt(currentUser.id);
+                        encryptionKey = await deriveKeyFromPassword(password, salt);
+                        await enterApp();
+                    } catch (saltErr) {
+                        showDetailedError('تم إنشاء الحساب لكن تعذر تجهيز التشفير', saltErr);
+                    }
+                } else if (data.user && !data.session) {
+                    pendingConfirmationEmail = email;
+                    switchTab('login');
+                    showAuthSuccess('تم إنشاء الحساب. افتح رسالة التأكيد التي أرسلناها إلى بريدك، ثم سجّل الدخول.');
+                    resendConfirmationBtn.classList.remove('hidden');
+                }
+            }
+        } catch (err) {
+            showDetailedError('حدث خطأ غير متوقع', err);
+        } finally {
+            setAuthLoading(false);
+        }
+    }
+
+    async function handleForgotPassword() {
+        clearMessages();
+        if (!supabaseClient) {
+            showDetailedError('تعذر تشغيل خدمة الحسابات', 'لم يتم تحميل مكتبة Supabase.');
+            return;
+        }
+        const email = emailInput.value.trim().toLowerCase();
+        if (!emailInput.checkValidity() || !email) {
+            showDetailedError('أدخل بريدك الإلكتروني أولاً', 'اكتب البريد المرتبط بحسابك ثم اضغط على نسيت كلمة المرور.');
+            emailInput.focus();
+            return;
+        }
+        forgotPasswordBtn.disabled = true;
+        forgotPasswordBtn.textContent = 'جارٍ إرسال الرابط...';
+        try {
+            const redirectTo = getWebRedirectUrl();
+            const { error } = await withTimeout(supabaseClient.auth.resetPasswordForEmail(email, redirectTo ? { redirectTo } : {}));
+            if (error) throw error;
+            showAuthSuccess('إذا كان البريد مسجلاً، ستصلك رسالة لإعادة تعيين كلمة المرور. تحقق من البريد غير الهام أيضاً.');
+        } catch (err) {
+            showDetailedError('تعذر إرسال رابط إعادة التعيين', err);
+        } finally {
+            forgotPasswordBtn.disabled = false;
+            forgotPasswordBtn.textContent = 'نسيت كلمة المرور؟';
+        }
+    }
+
+    async function handleResendConfirmation() {
+        const email = pendingConfirmationEmail || emailInput.value.trim().toLowerCase();
+        if (!email) return;
+        resendConfirmationBtn.disabled = true;
+        resendConfirmationBtn.textContent = 'جارٍ الإرسال...';
+        try {
+            const { error } = await withTimeout(supabaseClient.auth.resend({ type: 'signup', email }));
+            if (error) throw error;
+            showAuthSuccess('تمت إعادة إرسال رسالة التأكيد. افحص بريدك ثم سجّل الدخول.');
+        } catch (err) {
+            showDetailedError('تعذر إعادة إرسال رسالة التأكيد', err);
+        } finally {
+            resendConfirmationBtn.disabled = false;
+            resendConfirmationBtn.textContent = 'إعادة إرسال رسالة تأكيد البريد';
+        }
+    }
+
+    async function handleResetPassword(event) {
+        event.preventDefault();
+        clearMessages();
+        const password = newPasswordInput.value;
+        if (password.length < 6 || password !== confirmNewPasswordInput.value) {
+            showDetailedError('كلمة المرور غير صالحة', password.length < 6
+                ? 'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل.'
+                : 'كلمتا المرور غير متطابقتين.');
+            return;
+        }
+        resetPasswordBtn.disabled = true;
+        resetPasswordBtn.textContent = 'جارٍ الحفظ...';
+        try {
+            const { error } = await withTimeout(supabaseClient.auth.updateUser({ password }));
+            if (error) throw error;
+            await supabaseClient.auth.signOut();
+            resetPasswordForm.classList.add('hidden');
+            authForm.classList.remove('hidden');
+            document.getElementById('tab-login').classList.remove('hidden');
+            document.getElementById('tab-signup').classList.remove('hidden');
+            switchTab('login');
+            showAuthSuccess('تم تغيير كلمة المرور بنجاح. سجّل الدخول بكلمة المرور الجديدة.');
+            newPasswordInput.value = '';
+            confirmNewPasswordInput.value = '';
+        } catch (err) {
+            showDetailedError('تعذر تغيير كلمة المرور', err);
+        } finally {
+            resetPasswordBtn.disabled = false;
+            resetPasswordBtn.textContent = 'حفظ كلمة المرور';
+        }
+    }
+
+    function showResetPasswordForm() {
+        authForm.classList.add('hidden');
+        forgotPasswordBtn.classList.add('hidden');
+        resendConfirmationBtn.classList.add('hidden');
+        document.getElementById('tab-login').classList.add('hidden');
+        document.getElementById('tab-signup').classList.add('hidden');
+        resetPasswordForm.classList.remove('hidden');
+        clearMessages();
+        newPasswordInput.focus();
+    }
+
+    async function enterApp() {
+        userEmailDisplay.textContent = currentUser.email;
+        authScreen.classList.add('hidden');
+        appScreen.classList.remove('hidden');
+        newNoteText.focus();
+        await loadNotes();
+    }
+
+    function showAppMessage(message, isError = false) {
+        const appMessage = document.getElementById('app-message');
+        appMessage.textContent = message;
+        appMessage.className = `mb-4 p-3 rounded-xl text-sm border ${isError ? 'bg-red-50 text-red-700 border-red-200' : 'bg-green-50 text-green-700 border-green-200'}`;
+    }
+
+    async function handleLogout() {
+        if (supabaseClient) await supabaseClient.auth.signOut();
+        currentUser = null;
+        encryptionKey = null;
+        notesCache = [];
+        appScreen.classList.add('hidden');
+        authScreen.classList.remove('hidden');
+        notesContainer.innerHTML = '';
+        emptyState.classList.add('hidden');
+        newNoteText.value = '';
+        searchNotesInput.value = '';
+        updateCharacterCount();
+        clearMessages();
+        switchTab('login');
+    }
+
+    async function handleCreateNote() {
+        const text = newNoteText.value.trim();
+        if (!currentUser || !encryptionKey) {
+            showAppMessage('انتهت جلسة التشفير. سجّل الدخول مرة أخرى.', true);
+            return;
+        }
+        if (!text) {
+            showAppMessage('اكتب محتوى الملاحظة أولاً.', true);
+            newNoteText.focus();
+            return;
+        }
+        if (text.length > 5000) {
+            showAppMessage('الملاحظة طويلة جداً. الحد الأقصى 5000 حرف.', true);
+            return;
+        }
+
+        const btn = document.getElementById('save-note-btn');
+        btn.disabled = true;
+        btn.textContent = 'جارٍ التشفير...';
+
+        try {
+            const { ciphertextBase64, ivBase64 } = await encryptNote(text, encryptionKey);
+            const { error } = await supabaseClient.from('notes').insert({
+                user_id: currentUser.id,
+                ciphertext: ciphertextBase64,
+                iv: ivBase64,
+            });
+
+            if (error) throw error;
+            newNoteText.value = '';
+            updateCharacterCount();
+            showAppMessage('تم حفظ الملاحظة مشفّرة بنجاح.');
+            await loadNotes();
+        } catch (err) {
+            showAppMessage(`تعذر حفظ الملاحظة: ${getFriendlyError(err)}`, true);
+        } finally {
+            btn.disabled = false;
+            btn.textContent = 'حفظ مشفراً';
+        }
+    }
+
+    async function loadNotes() {
+        if (!currentUser || !encryptionKey) return;
+
+        const refreshBtn = document.getElementById('refresh-notes-btn');
+        refreshBtn.disabled = true;
+        refreshBtn.classList.add('opacity-50');
+        try {
+            const { data: notes, error } = await supabaseClient
+                .from('notes')
+                .select('id, ciphertext, iv, created_at')
+                .eq('user_id', currentUser.id)
+                .order('created_at', { ascending: false });
+
+            if (error) throw error;
+
+            notesCache = [];
+            for (const note of (notes || [])) {
+                try {
+                    const decryptedText = await decryptNote(note.ciphertext, note.iv, encryptionKey);
+                    notesCache.push({ ...note, text: decryptedText, isError: false });
+                } catch (decryptErr) {
+                    notesCache.push({ ...note, text: '[خطأ فك التشفير — المفتاح غير صحيح]', isError: true });
+                }
+            }
+            renderNotes();
+        } catch (err) {
+            showAppMessage(`فشل جلب الملاحظات: ${getFriendlyError(err)}`, true);
+        } finally {
+            refreshBtn.disabled = false;
+            refreshBtn.classList.remove('opacity-50');
+        }
+    }
+
+    function renderNotes() {
+        const query = searchNotesInput.value.trim().toLocaleLowerCase();
+        const visibleNotes = notesCache.filter(note => !query || note.text.toLocaleLowerCase().includes(query));
+        notesContainer.innerHTML = '';
+        noteCount.textContent = `${notesCache.length} ${notesCache.length === 1 ? 'ملاحظة' : 'ملاحظات'}`;
+        if (visibleNotes.length === 0) {
+            emptyState.classList.remove('hidden');
+            document.getElementById('empty-state-title').textContent = notesCache.length && query ? 'لا توجد نتائج' : 'لا توجد ملاحظات بعد';
+            document.getElementById('empty-state-text').textContent = notesCache.length && query ? 'جرّب كلمة بحث مختلفة.' : 'أنشئ أول ملاحظة مشفرة لتظهر هنا.';
+            return;
+        }
+        emptyState.classList.add('hidden');
+        visibleNotes.forEach(note => notesContainer.appendChild(createNoteCard(note.id, note.text, note.created_at, note.isError)));
+    }
+
+    function createNoteCard(noteId, text, createdAt, isError = false) {
+        const card = document.createElement('div');
+        card.className = 'note-card bg-white bg-opacity-80 backdrop-filter backdrop-blur-xl rounded-2xl border border-white shadow-sm p-5 fade-in flex flex-col sm:flex-row sm:items-start gap-4';
+
+        const contentDiv = document.createElement('div');
+        contentDiv.className = 'flex-1 min-w-0';
+
+        const textP = document.createElement('p');
+        textP.className = isError ? 'text-red-500 font-medium text-sm whitespace-pre-wrap break-words' : 'text-slate-700 text-sm whitespace-pre-wrap break-words leading-relaxed';
+        textP.textContent = text;
+        contentDiv.appendChild(textP);
+
+        const dateSpan = document.createElement('span');
+        dateSpan.className = 'text-xs text-slate-400 block mt-2';
+        dateSpan.textContent = new Date(createdAt).toLocaleString('ar', { dateStyle: 'medium', timeStyle: 'short' });
+        contentDiv.appendChild(dateSpan);
+
+        const actionsDiv = document.createElement('div');
+        actionsDiv.className = 'shrink-0 flex items-start gap-1';
+
+        const copyBtn = document.createElement('button');
+        copyBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="11" height="11" rx="2"/><path stroke-linecap="round" stroke-linejoin="round" d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>`;
+        copyBtn.className = 'p-2 rounded-xl text-slate-400 hover:text-indigo-500 hover:bg-indigo-50 transition cursor-pointer';
+        copyBtn.title = 'نسخ الملاحظة';
+        copyBtn.addEventListener('click', async () => {
+            try {
+                await navigator.clipboard.writeText(text);
+                showAppMessage('تم نسخ الملاحظة.');
+            } catch (err) {
+                showAppMessage('تعذر النسخ من المتصفح.', true);
+            }
+        });
+
+        const deleteBtn = document.createElement('button');
+        deleteBtn.innerHTML = `<svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg>`;
+        deleteBtn.className = 'shrink-0 p-2 rounded-xl text-slate-400 hover:text-red-500 hover:bg-red-50 transition cursor-pointer';
+        deleteBtn.title = 'حذف الملاحظة';
+        deleteBtn.addEventListener('click', () => handleDeleteNote(noteId));
+
+        card.appendChild(contentDiv);
+        actionsDiv.appendChild(copyBtn);
+        actionsDiv.appendChild(deleteBtn);
+        card.appendChild(actionsDiv);
+        return card;
+    }
+
+    async function handleDeleteNote(noteId) {
+        if (!confirm('هل تريد حذف هذه الملاحظة نهائياً؟')) return;
+        try {
+            const { error } = await supabaseClient.from('notes').delete().eq('id', noteId).eq('user_id', currentUser.id);
+            if (error) throw error;
+            showAppMessage('تم حذف الملاحظة.');
+            await loadNotes();
+        } catch (err) {
+            showAppMessage(`تعذر حذف الملاحظة: ${getFriendlyError(err)}`, true);
+        }
+    }
+
+    function updateCharacterCount() {
+        const length = newNoteText.value.length;
+        characterCount.textContent = `${length} / 5000`;
+        characterCount.className = `text-xs ${length > 5000 ? 'text-red-500' : 'text-slate-400'}`;
+    }
+
+    async function init() {
+        if (!supabaseClient) {
+            showDetailedError('تعذر تشغيل التطبيق', 'لم يتم تحميل Supabase. تحقق من الاتصال بالإنترنت ثم أعد فتح الملف.');
+            return;
+        }
+        try {
+            const { data, error } = await withTimeout(supabaseClient.auth.getSession());
+            if (error) {
+                showDetailedError('تعذر التحقق من الجلسة', error);
+                setConnectionStatus('تعذر الاتصال بخدمة الحسابات.', true);
+                return;
+            }
+            setConnectionStatus('الاتصال بخدمة الحسابات يعمل.');
+            if (data.session?.user) {
+                emailInput.value = data.session.user.email || '';
+                showAuthSuccess('لديك جلسة محفوظة. أدخل كلمة المرور لفتح ملاحظاتك المشفّرة.');
+            }
+            supabaseClient.auth.onAuthStateChange((event) => {
+                if (event === 'PASSWORD_RECOVERY') {
+                    setTimeout(showResetPasswordForm, 0);
+                }
+            });
+            if (window.location.hash.includes('type=recovery')) {
+                setTimeout(showResetPasswordForm, 0);
+            }
+        } catch (err) {
+            showDetailedError('تعذر الاتصال بخدمة الحسابات', err);
+            setConnectionStatus('فشل الاتصال. افتح تفاصيل الخطأ بالأسفل.', true);
+        }
+    }
+
+    authForm.addEventListener('submit', handleAuthSubmit);
+    document.getElementById('tab-login').addEventListener('click', () => switchTab('login'));
+    document.getElementById('tab-signup').addEventListener('click', () => switchTab('signup'));
+    resetPasswordForm.addEventListener('submit', handleResetPassword);
+    passwordInput.addEventListener('input', updatePasswordStrength);
+    newNoteText.addEventListener('input', updateCharacterCount);
+    searchNotesInput.addEventListener('input', renderNotes);
+    window.addEventListener('error', (event) => {
+        if (event.error) showDetailedError('حدث خطأ في JavaScript', event.error);
+    });
+    window.addEventListener('unhandledrejection', (event) => {
+        showDetailedError('حدث خطأ غير متوقع', event.reason || 'Promise rejection');
+    });
+    init();
+</script>
+</body>
+</html>
